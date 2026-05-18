@@ -1,0 +1,102 @@
+name: Azure Deploy (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target environment name (e.g. dev, staging, prod)'
+        required: true
+        type: string
+      web-app-name:
+        description: 'Azure App Service name to deploy the web app to'
+        required: true
+        type: string
+      web-project:
+        description: 'Path to the web/API project'
+        required: true
+        type: string
+      dotnet-version:
+        description: '.NET SDK version for the web app'
+        required: false
+        type: string
+        default: '10.x'
+      functions-app-name:
+        description: 'Azure Function App name (optional)'
+        required: false
+        type: string
+        default: ''
+      functions-project:
+        description: 'Path to the Azure Functions project (optional)'
+        required: false
+        type: string
+        default: ''
+      functions-dotnet-version:
+        description: '.NET SDK version for Functions'
+        required: false
+        type: string
+        default: '8.x'
+    secrets:
+      AZURE_CREDENTIALS:
+        required: true
+
+jobs:
+  deploy-web:
+    name: Deploy Web App
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+
+      - name: Publish web app
+        run: |
+          dotnet publish ${{ inputs.web-project }} \
+            --configuration Release \
+            --output ./publish/web
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Deploy to App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ inputs.web-app-name }}
+          package: ./publish/web
+
+  deploy-functions:
+    name: Deploy Function App
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    if: inputs.functions-app-name != '' && inputs.functions-project != ''
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.functions-dotnet-version }}
+
+      - name: Publish function app
+        run: |
+          dotnet publish ${{ inputs.functions-project }} \
+            --configuration Release \
+            --output ./publish/functions
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Deploy to Function App
+        uses: azure/functions-action@v1
+        with:
+          app-name: ${{ inputs.functions-app-name }}
+          package: ./publish/functions

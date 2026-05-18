@@ -1,0 +1,93 @@
+name: .NET CI (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      solution:
+        description: 'Solution file (.sln or .slnx)'
+        required: true
+        type: string
+      dotnet-version:
+        description: 'Primary .NET SDK version'
+        required: false
+        type: string
+        default: '10.x'
+      web-project:
+        description: 'Path to the web/API project to publish'
+        required: true
+        type: string
+      functions-project:
+        description: 'Path to the Azure Functions project (optional)'
+        required: false
+        type: string
+        default: ''
+      functions-dotnet-version:
+        description: '.NET SDK version for Functions (often older than web)'
+        required: false
+        type: string
+        default: '8.x'
+    outputs:
+      web-artifact:
+        description: 'Name of the uploaded web artifact'
+        value: web-app
+      functions-artifact:
+        description: 'Name of the uploaded functions artifact'
+        value: function-app
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET (primary)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+
+      - name: Setup .NET (functions)
+        if: inputs.functions-project != ''
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.functions-dotnet-version }}
+
+      - name: Restore
+        run: dotnet restore ${{ inputs.solution }}
+
+      - name: Build
+        run: dotnet build ${{ inputs.solution }} --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test ${{ inputs.solution }} --no-build --configuration Release --verbosity normal
+
+      - name: Publish web app
+        run: |
+          dotnet publish ${{ inputs.web-project }} \
+            --configuration Release \
+            --output ./artifacts/web \
+            --no-build
+
+      - name: Publish function app
+        if: inputs.functions-project != ''
+        run: |
+          dotnet publish ${{ inputs.functions-project }} \
+            --configuration Release \
+            --output ./artifacts/functions \
+            --no-build
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-app
+          path: ./artifacts/web
+          retention-days: 7
+
+      - name: Upload functions artifact
+        if: inputs.functions-project != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: function-app
+          path: ./artifacts/functions
+          retention-days: 7
